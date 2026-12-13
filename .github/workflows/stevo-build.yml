@@ -1,0 +1,68 @@
+name: Build Stevo Notes APK
+
+on:
+  push:
+    branches:
+      - feature/samsung-transcript-import
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      STEVO_KEYSTORE_B64: ${{ secrets.STEVO_KEYSTORE_B64 }}
+      STEVO_STORE_PASSWORD: ${{ secrets.STEVO_STORE_PASSWORD }}
+      STEVO_KEY_ALIAS: ${{ secrets.STEVO_KEY_ALIAS }}
+      STEVO_KEY_PASSWORD: ${{ secrets.STEVO_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Android toolchain
+        run: |
+          sdkmanager "platforms;android-36" "ndk;27.0.12077973" "cmake;3.22.1" "build-tools;36.0.0"
+          chmod +x gradlew
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Build installable preview or signed personal release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$STEVO_KEYSTORE_B64" ]]; then
+            : "${STEVO_STORE_PASSWORD:?Missing store password}"
+            : "${STEVO_KEY_ALIAS:?Missing key alias}"
+            : "${STEVO_KEY_PASSWORD:?Missing key password}"
+            umask 077
+            printf '%s' "$STEVO_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/stevo.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/stevo.jks" "$STEVO_STORE_PASSWORD" "$STEVO_KEY_ALIAS" "$STEVO_KEY_PASSWORD" > keystore.properties
+            ./gradlew --no-daemon assembleRelease
+            apk=app/build/outputs/apk/release/app-release.apk
+            name=Stevo-Notes-release.apk
+          else
+            ./gradlew --no-daemon assembleDebug
+            apk=app/build/outputs/apk/debug/app-debug.apk
+            name=Stevo-Notes-preview.apk
+          fi
+          mkdir -p dist
+          cp "$apk" "dist/$name"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "dist/$name"
+          (cd dist && sha256sum "$name" > SHA256SUMS.txt)
+      - name: Remove signing material
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/stevo.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stevo-Notes-APK
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
