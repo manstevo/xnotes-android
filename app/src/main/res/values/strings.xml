@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">xnotes</string>
+    <string name="app_name" translatable="false">Stevo Notes</string>
+    <string name="personal_edition" translatable="false">Personal Edition · Customized by Manstevo</string>
+    <string name="upstream_credit" translatable="false">Based on xnotes by Shardul Vikram Singh (MIT)</string>
 
     <!-- Tools and toolbar items -->
     <string name="tool_pen">Pen</string>

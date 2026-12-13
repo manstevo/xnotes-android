@@ -1,3 +1,7 @@
+# Stevo Notes — Personal Edition
+
+A personal fork of [xnotes](https://github.com/shardulvs/xnotes-android), customized by Manstevo. Original copyright and MIT license are retained. The original project documentation follows; its store and release links refer to upstream, not this fork. Personal release APKs use `com.manstevo.xnotes`; debug builds use `com.manstevo.xnotes.debug`.
+
 <p align="center">
   <img src="docs/readme-banner.png" width="100%" alt="xnotes: a handwriting-first notebook for Android" />
 </p>

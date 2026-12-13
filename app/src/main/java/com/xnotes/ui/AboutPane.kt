@@ -57,9 +57,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val REPO_URL = "https://github.com/shardulvs/xnotes-android"
+private const val REPO_URL = "https://github.com/manstevo/xnotes-android"
 private const val SPONSOR_URL = "https://github.com/sponsors/shardulvs"
-private const val ISSUES_URL = "https://github.com/shardulvs/xnotes-android/issues/new"
+private const val ISSUES_URL = "https://github.com/manstevo/xnotes-android/issues/new"
 private const val FDROID_URL = "https://f-droid.org/en/packages/com.xnotes"
 private const val LICENSE_URL = "https://github.com/shardulvs/xnotes-android/blob/master/LICENSE"
 private const val MIN_FILL_MS = 120L
@@ -100,9 +100,11 @@ fun AboutPane() {
             Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 16.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AppIconImage(icon, 72.dp, "xnotes", Modifier.holdForIconPicker(openPicker))
+            AppIconImage(icon, 72.dp, stringResource(R.string.app_name), Modifier.holdForIconPicker(openPicker))
             Spacer(Modifier.height(16.dp))
-            Text("xnotes", color = palette.text.toComposeColor(), fontWeight = FontWeight.Bold, fontSize = 24.sp)
+            Text(stringResource(R.string.app_name), color = palette.text.toComposeColor(), fontWeight = FontWeight.Bold, fontSize = 24.sp)
+            Text(stringResource(R.string.personal_edition), color = palette.accent.toComposeColor(), fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.upstream_credit), color = palette.textDim.toComposeColor(), fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.clickable { open("https://github.com/shardulvs/xnotes-android") })
             Spacer(Modifier.height(5.dp))
             Text(
                 stringResource(R.string.app_tagline),
