@@ -31,7 +31,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build installable preview or signed personal release
         env:
-        STEVO_KEYSTORE_B64: ${{ secrets.STEVO_KEYSTORE_B64 }}
+          STEVO_KEYSTORE_B64: ${{ secrets.STEVO_KEYSTORE_B64 }}
           STEVO_STORE_PASSWORD: ${{ secrets.STEVO_STORE_PASSWORD }}
           STEVO_KEY_ALIAS: ${{ secrets.STEVO_KEY_ALIAS }}
           STEVO_KEY_PASSWORD: ${{ secrets.STEVO_KEY_PASSWORD }}
