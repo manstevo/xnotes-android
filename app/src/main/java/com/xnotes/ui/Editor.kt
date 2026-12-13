@@ -201,7 +201,13 @@ class TrashItem(val wrapperDocId: String, val entry: BrowseEntry, val path: List
 class RecentEntry(val entry: BrowseEntry, val opened: Long, val where: String?)
 
 /** A picked PDF awaiting a name before it's imported into the explorer's current folder. */
-data class PendingImport(val defaultName: String, val uri: String, val markdown: Boolean = false)
+data class PendingImport(
+    val defaultName: String,
+    val uri: String,
+    val markdown: Boolean = false,
+    val plainText: Boolean = false,
+    val sharedText: String? = null,
+)
 
 /** How far a multi-file PDF import has got; drives the count in the import dialog. */
 data class ImportProgress(val done: Int, val total: Int)
@@ -5311,10 +5317,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * Markdown reads it, on the new-note defaults with as many pages as the text fills; returns
      * its URI, or null. IO.
      */
-    fun createMarkdownNoteFile(treeUri: String, parentDocId: String, rawName: String, markdown: String): String? {
+    fun createMarkdownNoteFile(treeUri: String, parentDocId: String, rawName: String, markdown: String, plainText: Boolean = false): String? {
         val doc = blankDocument().also { stampNewNoteDefaults(it) }
         doc.flow.paragraphs.addAll(
-            com.xnotes.core.text.MarkdownParser.parse(markdown, newTableDefaults.style, toolbarInk()),
+            if (plainText) com.xnotes.core.text.TranscriptText.paragraphs(markdown)
+            else com.xnotes.core.text.MarkdownParser.parse(markdown, newTableDefaults.style, toolbarInk()),
         )
         val layout = themedFlowLayout(doc.flow)
         fun frame() = layout.layout(doc.flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi, firstPage = flowStart(doc))
@@ -5381,8 +5388,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** A picked PDF (referenced by content [uri]) now awaits a name before being saved into the
      *  folder. The file is deliberately **not** copied yet — that happens at [commitImport], under the
      *  import loader — so the name dialog can appear instantly instead of after a big copy. */
-    fun requestImport(defaultName: String, uri: String, markdown: Boolean = false) {
-        pendingImport = PendingImport(defaultName, uri, markdown)
+    fun requestImport(defaultName: String, uri: String, markdown: Boolean = false, plainText: Boolean = false, sharedText: String? = null) {
+        pendingImport = PendingImport(defaultName, uri, markdown, plainText, sharedText)
     }
 
     /** Discards a pending import (the user cancelled the name prompt). Nothing was copied yet. */
@@ -5397,7 +5404,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         importCancelled.set(false)
         val uri = if (pending.markdown) {
             lastImportError = null
-            readMarkdown(pending.uri)?.let { createMarkdownNoteFile(treeUri, parentDocId, rawName, it) }
+            val text = if (pending.sharedText != null) {
+                pending.sharedText.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_MARKDOWN_BYTES }
+            } else readMarkdown(pending.uri)
+            text?.let { createMarkdownNoteFile(treeUri, parentDocId, rawName, it, pending.plainText) }
         } else if (asPdf && isUnderTree(pending.uri, treeUri)) {
             lastImportError = null
             pending.uri // already a PDF in the folder: there is nothing to copy

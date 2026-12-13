@@ -158,7 +158,7 @@ class EditorActivity : ComponentActivity() {
     // the swipe-in transient bars overlay (no resize), non-fullscreen insets under the bars.
     private var editor: Editor? = null
     // A PDF or markdown file handed to us by another app ("Open with" / Share); consumed once the editor is ready.
-    private var pendingImport by mutableStateOf<Uri?>(null)
+    private var pendingImport by mutableStateOf<InboundImport?>(null)
     // Whether the editor has composed; the first frame, and with it the system splash, waits for it.
     private var launched = false
 
@@ -219,7 +219,7 @@ class EditorActivity : ComponentActivity() {
                                 ed,
                                 fullscreen = ed.fullscreen,
                                 onToggleFullscreen = ed::toggleFullscreen,
-                                importUri = pendingImport,
+                                inboundImport = pendingImport,
                                 onImportConsumed = { pendingImport = null },
                             )
                             SideEffect { launched = true }
@@ -285,15 +285,35 @@ class EditorActivity : ComponentActivity() {
         importUri(intent)?.let { pendingImport = it }
     }
 
-    // The PDF or markdown uri carried by an inbound VIEW ("Open with") or SEND ("Share") intent, else null.
-    private fun importUri(intent: Intent?): Uri? = when (intent?.action) {
-        // Only the import filters take VIEW, but a task started by another build's filters keeps its intent.
-        Intent.ACTION_VIEW -> intent.data?.takeIf { (intent.type ?: runCatching { contentResolver.getType(it) }.getOrNull()) in IMPORT_TYPES }
-        Intent.ACTION_SEND ->
-            if (intent.type in IMPORT_TYPES)
-                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else null
-        else -> null
+    // Accept a user-shared transcript, not Samsung's private database or microphone.
+    private fun importUri(intent: Intent?): InboundImport? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: return null
+                val type = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+                if (type !in IMPORT_TYPES) null
+                else if (type == "text/plain" && uri.scheme != "content") null
+                else InboundImport(uri = uri, plainText = type == "text/plain")
+            }
+            Intent.ACTION_SEND -> {
+                if (intent.type !in IMPORT_TYPES) return null
+                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                if (intent.type == "text/plain") {
+                    val title = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()
+                        ?.take(120)?.takeIf { it.isNotBlank() }
+                    val shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                        ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+                    when {
+                        uri?.scheme == "content" -> InboundImport(uri = uri, plainText = true, name = title)
+                        !shared.isNullOrBlank() -> InboundImport(text = shared, plainText = true, name = title)
+                        else -> null
+                    }
+                } else uri?.let { InboundImport(uri = it) }
+            }
+            else -> null
+        }
     }
 
     // uiMode is in configChanges, so a system dark/light flip lands here instead of recreating us.
@@ -376,7 +396,7 @@ private fun EditorScreen(
     editor: Editor,
     fullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    importUri: Uri? = null,
+    inboundImport: InboundImport? = null,
     onImportConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1070,15 +1090,17 @@ private fun EditorScreen(
     // and land on the backstage so its name dialog appears, exactly like the in-app "Import PDF"
     // button. With no folder chosen yet, fall back to App storage so the explorer renders and the
     // note autosaves. A markdown file becomes a new note whose text it is.
-    LaunchedEffect(importUri) {
-        val src = importUri ?: return@LaunchedEffect
+    LaunchedEffect(inboundImport) {
+        val incoming = inboundImport ?: return@LaunchedEffect
         onImportConsumed() // consume once; the body has no suspend point so it runs to completion
-        val name = displayNameOf(resolver, src)
-        val markdown = runCatching { resolver.getType(src) }.getOrNull() in MARKDOWN_TYPES ||
+        val src = incoming.uri
+        val name = src?.let { displayNameOf(resolver, it) } ?: incoming.name
+        val markdown = incoming.plainText ||
+            (src != null && runCatching { resolver.getType(src) }.getOrNull() in MARKDOWN_TYPES) ||
             name?.substringAfterLast('.', "")?.lowercase() in MARKDOWN_EXTENSIONS
-        val stem = com.xnotes.core.util.Paths.stem(name ?: "Document")
+        val stem = com.xnotes.core.util.Paths.stem(name ?: if (incoming.plainText) "Transcript" else "Document")
         if (editor.browseRoot == null) editor.useInternalStorage()
-        editor.requestImport(stem, src.toString(), markdown)
+        editor.requestImport(stem, src?.toString().orEmpty(), markdown, incoming.plainText, incoming.text)
         backstageView = com.xnotes.ui.BackstageView.HOME
         goHome()
     }
@@ -2065,7 +2087,14 @@ private val MARKDOWN_TYPES = setOf("text/markdown", "text/x-markdown")
 private val MARKDOWN_EXTENSIONS = setOf("md", "markdown")
 
 /** What the import filters take: a PDF becomes a note on its pages, markdown a note of its text. */
-private val IMPORT_TYPES = MARKDOWN_TYPES + "application/pdf"
+private val IMPORT_TYPES = MARKDOWN_TYPES + setOf("application/pdf", "text/plain")
+
+private data class InboundImport(
+    val uri: Uri? = null,
+    val text: String? = null,
+    val plainText: Boolean = false,
+    val name: String? = null,
+)
 
 private fun displayNameOf(resolver: android.content.ContentResolver, uri: Uri): String? = runCatching {
     resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
